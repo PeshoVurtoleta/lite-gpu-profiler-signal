@@ -1,0 +1,80 @@
+# @zakkster/lite-gpu-profiler-signal
+
+> Reactive boundary for @zakkster/lite-gpu-profiler. Lifts GPU command counters
+> (draw calls, instances, floats uploaded) and GPU-time timing into
+> @zakkster/lite-signal signals via a throttled pulse, with a live rule gate for
+> regression. The GpuProfiler hot path stays allocation-free and writes no signals
+> (the reactive-profiler trap). Mirrors @zakkster/lite-profiler-signal: a thin
+> reactive wrapper over an imperative engine.
+
+## Mental model
+
+- The imperative GpuProfiler accumulates per-frame counters into zero-GC ring
+  buffers and (optionally) records GPU-time samples.
+- This bridge NEVER subscribes to or writes a signal on the per-frame path.
+- pulse() (called once per frame after endFrame) does exactly one thing:
+  increments an internal integer `tick` signal.
+- A lite-throttle window over `tick` gates a recompute that, at most once per window
+  (~10Hz by default), calls profiler.summary() ONCE and writes a BOUNDED, FIXED set
+  of output signals inside batch().
+- Result: per-frame graph cost is O(1) regardless of counter count or frame rate,
+  and no graph nodes are created per frame. Proven by test/01-signals.test.js
+  (200 frames + pulses coalesce to <= 3 summary() calls).
+
+## Why counters are gated EXACTLY, not by tolerance
+
+GPU command counts are deterministic: a fixed scene uploads the same float count
+and issues the same draw calls every frame. So a counter regression is not "10%
+slower" -- it is "this build touches the bus more than the baseline did, at all".
+The default rules gate `counter.floatsUploaded.max` and `counter.drawCalls.max`
+with `exact: true` (any drift up OR down trips -- a decrease is still drift from an
+exact baseline, so recapture), and `gpu.p99` with a 15% tolerance (timing is noisy).
+There is deliberately no rolling-baseline counter-spike watcher: a rolling baseline
+is the right tool for noisy signals (phase p99), not for exact counts.
+
+## API
+
+createGpuProfilerView(profiler, options?) -> GpuProfilerView
+  options: { intervalMs = 100, raf = false, leading = true, trailing = true,
+             label?, engine?, budgetMs?, rules = GPU_DEFAULT_RULES }
+  raf: drives the recompute on requestAnimationFrame; degrades to an intervalMs
+       timer when rAF is unavailable (node / workers) instead of throwing.
+
+Signals (read-only; never .set() them yourself):
+  gpuAvg, gpuP99, gpuMax, gpuSamples : Signal<number>
+  framesDrawn, framesSkipped         : Signal<number>
+  regressed                          : Signal<boolean>  (live gate; false when unarmed)
+  counters : Record<tag, { sum, max, avg, last : Signal<number> }>
+  counter(tag) -> CounterSignals | null
+
+Methods:
+  summary(meta?)              snapshot the profiler now (meta merges over label/engine)
+  setBaseline(s)/getBaseline()   the summary the exact/tolerance gate compares against
+  setRules(rules)             replace the rule set and re-arm the live gate
+  captureBaseline(meta?)      snapshot now, store as baseline, return it
+  checkAgainstBaseline(rules?)   full GpuGateResult vs the baseline; null when unarmed
+  pulse()                     call once per frame after profiler.endFrame()
+  flush()                     force a pending trailing recompute to run now
+  attach()/detach()           drive pulse() on requestAnimationFrame (browser); attach() returns a detacher
+  onRegression(handler)       fire once each time `regressed` crosses into true; returns an unsubscribe
+  dispose()                   idempotent teardown of throttle, watchers, and all signals
+
+## Rule kinds (from @zakkster/lite-gpu-profiler)
+
+  { exact: true }      deterministic counters; live value must equal the baseline
+  { max: N }           absolute ceiling; arms WITHOUT a baseline
+  { tolerance: 0.15 }  lower-is-better; trips when (live - base) / base > tolerance
+
+A vanished exact-gated counter is a regression ('metric missing in candidate'), not
+a silent pass; a vanished max/tolerance metric is skipped (no basis).
+
+## Install
+
+  npm i @zakkster/lite-gpu-profiler-signal @zakkster/lite-signal
+
+lite-signal is a peer (>=1.3.0). lite-gpu-profiler, lite-throttle, and lite-watch-ex
+are dependencies.
+
+## License
+
+MIT (c) Zahary Shinikchiev

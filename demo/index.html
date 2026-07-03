@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>lite-gpu-profiler-signal &mdash; reactive GPU telemetry</title>
+    <style>
+        :root {
+            --bg: #05100a;
+            --bg: oklch(0.16 0.03 155);
+            --panel: #0a1a10;
+            --panel: oklch(0.21 0.035 155);
+            --grid: #1f6f4529;
+            --grid: oklch(0.55 0.11 155 / 0.16);
+            --ink: #7df7b0;
+            --ink: oklch(0.88 0.16 155);
+            --ink-dim: #3f9c68;
+            --ink-dim: oklch(0.66 0.10 155);
+            --ink-faint: #2a6f49;
+            --ink-faint: oklch(0.52 0.07 155);
+            --warn: #ffb454;
+            --warn: oklch(0.82 0.15 68);
+            --bad: #ff6b6b;
+            --bad: oklch(0.72 0.18 25);
+            --trace: #54f7c0;
+            --trace: oklch(0.90 0.17 168);
+            --edge: #2f5a4480;
+            --edge: oklch(0.42 0.06 155 / 0.5);
+            --r: 0.5rem;
+            --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+        }
+
+        body {
+            background: linear-gradient(transparent 0 calc(1.5rem - 1px), var(--grid) calc(1.5rem - 1px) 1.5rem),
+            linear-gradient(90deg, transparent 0 calc(1.5rem - 1px), var(--grid) calc(1.5rem - 1px) 1.5rem),
+            var(--bg);
+            background-size: 1.5rem 1.5rem;
+            color: var(--ink);
+            font-family: var(--mono);
+            font-size: 0.9rem;
+            line-height: 1.5;
+            padding: 1.5rem;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .wrap {
+            max-width: 62rem;
+            margin: 0 auto;
+        }
+
+        header {
+            border-bottom: 1px solid var(--edge);
+            padding-bottom: 0.9rem;
+            margin-bottom: 1.2rem;
+        }
+
+        h1 {
+            font-size: 1.15rem;
+            margin: 0 0 0.2rem;
+            letter-spacing: 0.02em;
+        }
+
+        h1 .v {
+            color: var(--ink-faint);
+            font-weight: 400;
+        }
+
+        .sub {
+            color: var(--ink-dim);
+            font-size: 0.82rem;
+            max-width: 46rem;
+        }
+
+        .tabs {
+            display: flex;
+            gap: 0.4rem;
+            margin: 1.1rem 0;
+            flex-wrap: wrap;
+        }
+
+        .tab {
+            font: inherit;
+            color: var(--ink-dim);
+            background: var(--panel);
+            border: 1px solid var(--edge);
+            border-radius: var(--r);
+            padding: 0.4rem 0.9rem;
+            cursor: pointer;
+            letter-spacing: 0.03em;
+        }
+
+        .tab.active {
+            color: var(--bg);
+            background: var(--ink);
+            border-color: var(--ink);
+        }
+
+        @media (hover: hover) {
+            .tab:not(.active):hover {
+                color: var(--ink);
+                border-color: var(--ink-faint);
+            }
+        }
+
+        .scene {
+            display: none;
+        }
+
+        .scene.active {
+            display: block;
+        }
+
+        .row {
+            display: grid;
+            grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+            gap: 1rem;
+            align-items: start;
+        }
+
+        @media (max-width: 46rem) {
+            .row {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--edge);
+            border-radius: var(--r);
+            padding: 0.9rem 1rem;
+        }
+
+        .card h2 {
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+            color: var(--ink-faint);
+            margin: 0 0 0.7rem;
+            font-weight: 600;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            border-radius: calc(var(--r) - 2px);
+            background: var(--bg);
+        }
+
+        .stage {
+            height: 15rem;
+        }
+
+        .scope-wrap {
+            margin-top: 0.8rem;
+        }
+
+        .scope {
+            height: 9rem;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.55rem 1rem;
+            margin-top: 0.2rem;
+        }
+
+        .stat .k {
+            color: var(--ink-faint);
+            font-size: 0.68rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+        }
+
+        .stat .val {
+            font-size: 1.15rem;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .stat .val .u {
+            font-size: 0.68rem;
+            color: var(--ink-dim);
+            margin-left: 0.15rem;
+        }
+
+        .controls {
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            margin-top: 0.9rem;
+        }
+
+        button.act {
+            font: inherit;
+            color: var(--ink);
+            background: transparent;
+            border: 1px solid var(--ink-faint);
+            border-radius: var(--r);
+            padding: 0.4rem 0.8rem;
+            cursor: pointer;
+            letter-spacing: 0.02em;
+        }
+
+        @media (hover: hover) {
+            button.act:hover {
+                background: color-mix(in oklab, var(--ink) 14%, transparent);
+            }
+        }
+
+        button.act[data-armed="1"] {
+            border-color: var(--ink);
+            color: var(--ink);
+        }
+
+        .gate {
+            display: flex;
+            align-items: center;
+            gap: 0.7rem;
+            margin-top: 0.9rem;
+            padding: 0.7rem 0.9rem;
+            border-radius: var(--r);
+            border: 1px solid var(--edge);
+            background: var(--bg);
+        }
+
+        .lamp {
+            width: 0.85rem;
+            height: 0.85rem;
+            border-radius: 50%;
+            background: var(--ink-faint);
+            flex: none;
+        }
+
+        .gate[data-state="ok"] .lamp {
+            background: var(--ink);
+            box-shadow: 0 0 0.5rem var(--ink);
+        }
+
+        .gate[data-state="bad"] .lamp {
+            background: var(--bad);
+            box-shadow: 0 0 0.5rem var(--bad);
+        }
+
+        .gate[data-state="idle"] .lamp {
+            background: var(--ink-faint);
+        }
+
+        .gate .msg {
+            font-size: 0.82rem;
+        }
+
+        .gate[data-state="bad"] .msg {
+            color: var(--bad);
+        }
+
+        .log {
+            margin-top: 0.8rem;
+            font-size: 0.74rem;
+            color: var(--ink-dim);
+            max-height: 7rem;
+            overflow: auto;
+            white-space: pre-wrap;
+            line-height: 1.45;
+        }
+
+        .note {
+            color: var(--ink-faint);
+            font-size: 0.72rem;
+            margin-top: 0.7rem;
+        }
+
+        code {
+            color: var(--ink);
+            background: color-mix(in oklab, var(--ink) 10%, transparent);
+            padding: 0 0.25rem;
+            border-radius: 3px;
+        }
+    </style>
+    <script type="importmap">
+{
+  "imports": {
+    "@zakkster/lite-gpu-profiler-signal": "../index.js",
+    "@zakkster/lite-signal": "https://esm.sh/@zakkster/lite-signal@1.3.0",
+    "@zakkster/lite-gpu-profiler": "https://esm.sh/@zakkster/lite-gpu-profiler@1.0.0",
+    "@zakkster/lite-throttle": "https://esm.sh/@zakkster/lite-throttle@1.1.0",
+    "@zakkster/lite-watch-ex": "https://esm.sh/@zakkster/lite-watch-ex@1.1.0"
+  }
+}
+    </script>
+</head>
+<body>
+<div class="wrap">
+    <header>
+        <h1>lite-gpu-profiler-signal <span class="v">&mdash; reactive GPU telemetry</span></h1>
+        <p class="sub">
+            The canvas workload records real per-frame counters (floats uploaded, draw calls, instances)
+            and its measured draw cost into a <code>GpuProfiler</code>. The bridge lifts those into signals
+            through a throttled pulse &mdash; one integer set per frame, one <code>summary()</code> per ~10&nbsp;Hz
+            window.
+            One <code>effect()</code> per scene paints from those signals.
+        </p>
+    </header>
+
+    <div class="tabs">
+        <button class="tab active" data-scene="live">Live signals</button>
+        <button class="tab" data-scene="gate">Exact counter gate</button>
+    </div>
+
+    <!-- ===================== SCENE: LIVE ===================== -->
+    <section class="scene active" data-scene="live">
+        <div class="row">
+            <div class="card">
+                <h2>Upload workload</h2>
+                <canvas class="stage" id="liveStage"></canvas>
+                <div class="scope-wrap">
+                    <canvas class="scope" id="liveScope"></canvas>
+                </div>
+                <p class="note" id="liveScopeCal">draw ms &mdash; top 20 ms &middot; 2 ms/div &middot; budget 16.7 ms (fixed scale)</p>
+            </div>
+            <div class="card">
+                <h2>Signals (throttled pulse)</h2>
+                <div class="stats">
+                    <div class="stat">
+                        <div class="k">draw p99</div>
+                        <div class="val"><span id="sP99">0.00</span><span class="u">ms</span></div>
+                    </div>
+                    <div class="stat">
+                        <div class="k">draw max</div>
+                        <div class="val"><span id="sMax">0.00</span><span class="u">ms</span></div>
+                    </div>
+                    <div class="stat">
+                        <div class="k">floats / frame</div>
+                        <div class="val" id="sFloats">0</div>
+                    </div>
+                    <div class="stat">
+                        <div class="k">draw calls</div>
+                        <div class="val" id="sDraws">0</div>
+                    </div>
+                    <div class="stat">
+                        <div class="k">instances</div>
+                        <div class="val" id="sInst">0</div>
+                    </div>
+                    <div class="stat">
+                        <div class="k">upload bandwidth</div>
+                        <div class="val"><span id="sBw">0.0</span><span class="u">MB/s</span></div>
+                    </div>
+                    <div class="stat">
+                        <div class="k">frames drawn</div>
+                        <div class="val" id="sDrawn">0</div>
+                    </div>
+                    <div class="stat">
+                        <div class="k">display</div>
+                        <div class="val"><span id="sFps">0</span><span class="u">fps</span></div>
+                    </div>
+                </div>
+                <div class="controls">
+                    <button class="act" id="liveFewer">Fewer</button>
+                    <button class="act" id="liveMore">More instances</button>
+                </div>
+                <p class="note">
+                    <code>floats/frame</code> and <code>draw calls</code> are exact counts. <code>draw p99</code> is the
+                    measured canvas draw cost (a real number, not a GL timer query). <code>fps</code> is the rAF
+                    cadence,
+                    not <code>1000 / draw&nbsp;ms</code>.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================== SCENE: GATE ===================== -->
+    <section class="scene" data-scene="gate">
+        <div class="row">
+            <div class="card">
+                <h2>Baseline vs candidate</h2>
+                <canvas class="stage" id="gateStage"></canvas>
+                <div class="gate" id="gateBox" data-state="idle">
+                    <span class="lamp"></span>
+                    <span class="msg" id="gateMsg">No baseline. Capture one, then rebuild or nudge.</span>
+                </div>
+                <div class="log" id="gateLog"></div>
+            </div>
+            <div class="card">
+                <h2>Counters (live)</h2>
+                <div class="stats">
+                    <div class="stat">
+                        <div class="k">floats / frame</div>
+                        <div class="val" id="gFloats">0</div>
+                    </div>
+                    <div class="stat">
+                        <div class="k">baseline floats</div>
+                        <div class="val" id="gBase">&mdash;</div>
+                    </div>
+                    <div class="stat">
+                        <div class="k">draw calls</div>
+                        <div class="val" id="gDraws">0</div>
+                    </div>
+                    <div class="stat">
+                        <div class="k">regressed</div>
+                        <div class="val" id="gReg">false</div>
+                    </div>
+                </div>
+                <div class="controls">
+                    <button class="act" id="gateCapture">Capture baseline</button>
+                    <button class="act" id="gateNudge">Nudge (within)</button>
+                    <button class="act" id="gateRebuild">Rebuild (+floats)</button>
+                    <button class="act" id="gateReset">Reset</button>
+                </div>
+                <p class="note">
+                    Armed rules: <code>counter.floatsUploaded.max</code> and <code>counter.drawCalls.max</code>,
+                    both <code>{ exact: true }</code> &mdash; timing is excluded on purpose (measured draw cost
+                    is noisy; this scene is about determinism). A nudge that leaves the float count unchanged
+                    passes; a rebuild that uploads more trips it. A <em>decrease</em> trips too &mdash; it's
+                    drift from an exact baseline. Recapture on purpose.
+                </p>
+            </div>
+        </div>
+    </section>
+</div>
+
+<!-- Run from the package root: `npx serve .`, then open /demo/.
+     The bridge resolves to ../index.js; its deps resolve from esm.sh via the
+     import map in <head>. Those packages must be published (or repoint the map
+     at a local build) for the demo to load. Demos are never shipped in the npm
+     tarball. -->
+<script type="module">
+    import {GpuProfiler} from '@zakkster/lite-gpu-profiler';
+    import {effect} from '@zakkster/lite-signal';
+    import {createGpuProfilerView} from '@zakkster/lite-gpu-profiler-signal';
+
+    // ---- constants (precomputed) ----
+    const TAU = Math.PI * 2;
+    const FLOATS_PER_INSTANCE = 8;     // x, y, vx, vy, r, g, b, size -> what we "upload" per instance
+    const BYTES_PER_FLOAT = 4;
+    const SCOPE_MS_PER_DIV = 2;
+    const SCOPE_TOP_MS = 20;           // top of scale
+    const BUDGET_MS = 1000 / 60;       // 16.67
+    const DPR = Math.min(2, window.devicePixelRatio || 1);
+
+    // ---- tiny helpers (used only at pulse cadence, never in the per-frame draw) ----
+    const fmt2 = (n) => n.toFixed(2);
+    const fmt1 = (n) => n.toFixed(1);
+    const grp = (n) => {
+        // integer grouping without toLocaleString; called ~10Hz, not per frame
+        const s = String(n | 0);
+        let out = '';
+        let c = 0;
+        for (let i = s.length - 1; i >= 0; i--) {
+            out = s[i] + out;
+            if (++c % 3 === 0 && i > 0) out = ',' + out;
+        }
+        return out;
+    };
+
+    function sizeCanvas($c) {
+        const r = $c.getBoundingClientRect();
+        $c.width = Math.max(1, Math.round(r.width * DPR));
+        $c.height = Math.max(1, Math.round(r.height * DPR));
+    }
+
+    // ============================================================
+    //  A reusable particle field. Records REAL counters + measured
+    //  draw cost into a GpuProfiler each frame; pulses the view.
+    // ============================================================
+    function makeField(stageCanvas, {count, cap = 1024, label = 'field', rules} = {}) {
+        const $stage = stageCanvas;
+        const ctx = $stage.getContext('2d');
+        const gpu = new GpuProfiler(cap);                 // counters: drawCalls, instances, floatsUploaded
+        const view = createGpuProfilerView(gpu, {intervalMs: 100, label, engine: 'demo-canvas', rules});
+
+        // pre-allocated particle SoA (no per-frame allocation)
+        const MAX = 20000;
+        const px = new Float32Array(MAX), py = new Float32Array(MAX);
+        const vx = new Float32Array(MAX), vy = new Float32Array(MAX);
+        const hue = new Float32Array(MAX);
+        const color = new Array(MAX);      // fillStyle strings, built at reseed only:
+        let n = 0;                         // building them per particle per frame would
+        let W = 1, H = 1;                  // allocate ~1M strings/s and dominate drawMs
+
+        function reseed(target) {
+            n = Math.max(0, Math.min(MAX, target | 0));
+            for (let i = 0; i < n; i++) {
+                px[i] = Math.random() * W;
+                py[i] = Math.random() * H;
+                const a = Math.random() * TAU, s = 12 + Math.random() * 40;
+                vx[i] = Math.cos(a) * s;
+                vy[i] = Math.sin(a) * s;
+                hue[i] = Math.random();
+                const l = (55 + hue[i] * 25) / 100;
+                color[i] = 'oklch(' + l.toFixed(3) + ' 0.16 ' + (150 + hue[i] * 60).toFixed(0) + ')';
+            }
+        }
+
+        function resize() {
+            sizeCanvas($stage);
+            W = $stage.width;
+            H = $stage.height;
+        }
+
+        resize();
+        reseed(count);
+
+        let raf = 0, last = performance.now();
+
+        function frame(now) {
+            const dt = Math.min(0.05, (now - last) / 1000);
+            last = now;
+
+            // --- measured draw cost: time the actual canvas render ---
+            const t0 = performance.now();
+            ctx.clearRect(0, 0, W, H);
+            for (let i = 0; i < n; i++) {
+                let x = px[i] + vx[i] * dt, y = py[i] + vy[i] * dt;
+                if (x < 0) {
+                    x = 0;
+                    vx[i] = -vx[i];
+                } else if (x > W) {
+                    x = W;
+                    vx[i] = -vx[i];
+                }
+                if (y < 0) {
+                    y = 0;
+                    vy[i] = -vy[i];
+                } else if (y > H) {
+                    y = H;
+                    vy[i] = -vy[i];
+                }
+                px[i] = x;
+                py[i] = y;
+                ctx.fillStyle = color[i];
+                const sz = 1.6 * DPR;
+                ctx.fillRect(x - sz, y - sz, sz * 2, sz * 2);
+            }
+            const drawMs = performance.now() - t0;
+
+            // --- record REAL counters + the measured cost, then pulse ---
+            gpu.beginFrame();
+            gpu.recordDraw(n);                 // 1 draw call, n instances
+            gpu.recordUpload(n * FLOATS_PER_INSTANCE);
+            gpu.recordGpuTime(drawMs);
+            gpu.endFrame();
+            view.pulse();                      // one integer set; the throttle gates the recompute
+
+            raf = requestAnimationFrame(frame);
+        }
+
+        return {
+            view, gpu,
+            start() {
+                if (!raf) {
+                    last = performance.now();
+                    raf = requestAnimationFrame(frame);
+                }
+            },
+            stop() {
+                if (raf) {
+                    cancelAnimationFrame(raf);
+                    raf = 0;
+                }
+            },
+            resize,
+            setCount(t) {
+                reseed(t);
+            },
+            reseed() {
+                reseed(n);
+            },
+            get count() {
+                return n;
+            },
+            floatsPerFrame() {
+                return n * FLOATS_PER_INSTANCE;
+            },
+            dispose() {
+                this.stop();
+                view.dispose();
+            }
+        };
+    }
+
+    // ============================================================
+    //  Scope: a rolling draw-ms trace. One sample per column,
+    //  full resolution (no per-column decimation -> no strobing).
+    // ============================================================
+    function makeScope(canvas) {
+        const $c = canvas;
+        const ctx = $c.getContext('2d');
+        let W = 1, H = 1, cols = 1;
+        let ring, head = 0, filled = 0;
+
+        function resize() {
+              const oldRing = ring, oldCols = cols, oldHead = head, oldFilled = filled;
+              sizeCanvas($c);
+              const w = $c.width, h = $c.height;
+              if (w < 2 || h < 2) return;                 // hidden / zero-size: keep the buffer, don't wipe
+              W = w; H = h;
+              const newCols = W;                          // one sample slot per pixel column
+              if (newCols === oldCols && oldRing) return; // same width -> the trace stays intact
+              const newRing = new Float32Array(newCols);  // width changed -> resample the most recent samples
+              let nf = 0;
+              if (oldRing && oldFilled > 0) {
+                  const take = Math.min(oldFilled, newCols);
+                  for (let i = 0; i < take; i++) newRing[i] = oldRing[(oldHead - take + i + oldCols) % oldCols];
+                  nf = take;
+              }
+              ring = newRing; cols = newCols; head = nf % newCols; filled = nf;
+          }
+
+        resize();
+
+        function reset() {
+            head = 0;
+            filled = 0;
+        }
+
+        function push(ms) {
+            ring[head] = ms;
+            head = (head + 1) % cols;
+            if (filled < cols) filled++;
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, W, H);
+            // grid + budget line
+            const px2ms = H / SCOPE_TOP_MS;
+            ctx.strokeStyle = 'oklch(0.55 0.11 155 / 0.18)';
+            ctx.lineWidth = 1;
+            for (let ms = 0; ms <= SCOPE_TOP_MS; ms += SCOPE_MS_PER_DIV) {
+                const y = H - ms * px2ms;
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(W, y);
+                ctx.stroke();
+            }
+            ctx.strokeStyle = 'oklch(0.82 0.15 68 / 0.7)';   // budget
+            const by = H - BUDGET_MS * px2ms;
+            ctx.beginPath();
+            ctx.setLineDash([4, 4]);
+            ctx.moveTo(0, by);
+            ctx.lineTo(W, by);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            // trace, oldest -> newest, left -> right, full resolution
+            if (filled > 1) {
+                ctx.strokeStyle = 'oklch(0.90 0.17 168)';
+                ctx.lineWidth = 1.4 * DPR;
+                ctx.beginPath();
+                const start = (head - filled + cols) % cols;
+                for (let i = 0; i < filled; i++) {
+                    const v = ring[(start + i) % cols];
+                    const x = (i / (cols - 1)) * W;
+                    const y = H - Math.min(SCOPE_TOP_MS, v) * px2ms;
+                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+            }
+        }
+
+        return {resize, reset, push, draw};
+    }
+
+    // ---- cached DOM refs ($-prefixed) ----
+    const $tabs = [...document.querySelectorAll('.tab')];
+    const $scenes = [...document.querySelectorAll('.scene')];
+
+    // live scene refs
+    const $liveStage = document.getElementById('liveStage');
+    const $liveScope = document.getElementById('liveScope');
+    const $sP99 = document.getElementById('sP99'), $sMax = document.getElementById('sMax');
+    const $sFloats = document.getElementById('sFloats'), $sDraws = document.getElementById('sDraws');
+    const $sInst = document.getElementById('sInst'), $sBw = document.getElementById('sBw');
+    const $sDrawn = document.getElementById('sDrawn'), $sFps = document.getElementById('sFps');
+
+    // gate scene refs
+    const $gateStage = document.getElementById('gateStage');
+    const $gFloats = document.getElementById('gFloats'), $gBase = document.getElementById('gBase');
+    const $gDraws = document.getElementById('gDraws'), $gReg = document.getElementById('gReg');
+    const $gateBox = document.getElementById('gateBox'), $gateMsg = document.getElementById('gateMsg');
+    const $gateLog = document.getElementById('gateLog');
+
+    // ---- fps: authoritative display cadence (rAF), sampled ~every 500ms ----
+    let fpsFrames = 0, fpsT0 = performance.now(), fps = 0;
+
+    function tickFps() {
+        fpsFrames++;
+        const now = performance.now();
+        if (now - fpsT0 >= 500) {
+            fps = Math.round(fpsFrames * 1000 / (now - fpsT0));
+            fpsFrames = 0;
+            fpsT0 = now;
+        }
+    }
+
+    // ================= LIVE scene =================
+    const live = makeField($liveStage, {count: 1400});
+    const scope = makeScope($liveScope);
+
+    // one effect binds bridge signals -> DOM; runs at the pulse/throttle cadence.
+    // CADENCE: every windowed counter here saturates to a CONSTANT once the ring
+    // fills (~17s at 60fps: framesDrawn pins at capacity, maxes stop moving), and
+    // a signal set to the same value never notifies -- an effect tracking only
+    // those would freeze. The wall-clock stats (avg/p99/max of measured draw
+    // cost) essentially never repeat exactly, so reading them TRACKED is what
+    // keeps this effect beating on every recompute.
+    effect(() => {
+        const p99 = live.view.gpuP99();
+        const max = live.view.gpuMax();
+        live.view.gpuAvg();                    // tracked heartbeat (see note above)
+        const floats = live.view.counters.floatsUploaded.max();
+        const draws = live.view.counters.drawCalls.max();
+        const inst = live.view.counters.instances.last();
+        // derived visceral number: bytes/frame * fps -> MB/s
+        const bw = (floats * BYTES_PER_FLOAT * fps) / (1024 * 1024);
+
+        $sP99.textContent = fmt2(p99);
+        $sMax.textContent = fmt2(max);
+        $sFloats.textContent = grp(floats);
+        $sDraws.textContent = grp(draws);
+        $sInst.textContent = grp(inst);
+        $sBw.textContent = fmt1(bw);
+        $sDrawn.textContent = grp(live.view.framesDrawn());
+        $sFps.textContent = fps;
+
+        scope.push(p99);     // one sample per pulse; scope keeps one slot per column
+        scope.draw();
+    });
+
+    document.getElementById('liveMore').addEventListener('click', () => {
+        live.setCount(Math.min(20000, live.count + 2600));
+    });
+    document.getElementById('liveFewer').addEventListener('click', () => {
+        live.setCount(Math.max(200, live.count - 2600));
+    });
+
+    // ================= GATE scene =================
+    // Counter-only rules, ON PURPOSE: this scene is about determinism. The default
+    // rule set also arms gpu.p99 (tolerance 15%), but measured canvas draw cost is
+    // noisy and would trip the gate on timing jitter -- muddying the exact-counter
+    // story the scene exists to tell.
+    const GATE_RULES = {
+        'counter.floatsUploaded.max': {exact: true},
+        'counter.drawCalls.max': {exact: true}
+    };
+    const gate = makeField($gateStage, {count: 1200, label: 'gate', rules: GATE_RULES});
+    let baselineFloats = null;
+
+    function logLine(s) {
+        const t = new Date().toLocaleTimeString();
+        $gateLog.textContent = '[' + t + '] ' + s + '\n' + $gateLog.textContent;
+    }
+
+    gate.view.onRegression((report) => {
+        if (!report || report.regressions.length === 0) return;
+        const r = report.regressions[0];
+        logLine('REGRESSED: ' + r.metric + ' (' + r.rule + ') base=' + r.baseline + ' cand=' + r.candidate);
+    });
+
+    effect(() => {
+        const floats = gate.view.counters.floatsUploaded.max();
+        const draws = gate.view.counters.drawCalls.max();
+        const reg = gate.view.regressed();
+
+        $gFloats.textContent = grp(floats);
+        $gDraws.textContent = grp(draws);
+        $gBase.textContent = baselineFloats == null ? '\u2014' : grp(baselineFloats);
+        $gReg.textContent = reg ? 'true' : 'false';
+
+        if (baselineFloats == null) {
+            $gateBox.dataset.state = 'idle';
+            $gateMsg.textContent = 'No baseline. Capture one, then rebuild or nudge.';
+        } else if (reg) {
+            $gateBox.dataset.state = 'bad';
+            const dir = floats > baselineFloats ? 'more' : 'less';
+            $gateMsg.textContent = 'Counter drift: ' + grp(floats) + ' floats/frame vs baseline ' + grp(baselineFloats) + ' (' + dir + ').';
+        } else {
+            $gateBox.dataset.state = 'ok';
+            $gateMsg.textContent = 'Within baseline: ' + grp(floats) + ' floats/frame matches.';
+        }
+    });
+
+    document.getElementById('gateCapture').addEventListener('click', () => {
+        // read the displayed baseline from the CAPTURED summary, not from the field's
+        // current count -- a click landing between frames could otherwise show a
+        // baseline the armed gate doesn't actually hold.
+        const s = gate.view.captureBaseline();
+        baselineFloats = s.counters.floatsUploaded.max;
+        logLine('baseline captured @ ' + grp(baselineFloats) + ' floats/frame');
+        gate.view.pulse();
+        gate.view.flush();
+    });
+    document.getElementById('gateNudge').addEventListener('click', () => {
+        // reseed the SAME count: positions change, float count does not -> exact gate holds
+        gate.setCount(gate.count);
+        logLine('nudge: reseeded ' + grp(gate.count) + ' instances (float count unchanged)');
+    });
+    document.getElementById('gateRebuild').addEventListener('click', () => {
+        gate.setCount(Math.min(20000, gate.count + 2400));
+        logLine('rebuild: +2400 instances -> ' + grp(gate.floatsPerFrame()) + ' floats/frame');
+    });
+    document.getElementById('gateReset').addEventListener('click', () => {
+        gate.setCount(1200);
+        baselineFloats = null;
+        gate.view.setBaseline(null);
+        gate.gpu.reset();
+        $gateLog.textContent = '';
+        logLine('reset');
+        gate.view.pulse();
+        gate.view.flush();
+    });
+
+    // ================= scene switching =================
+    // Only the visible field runs: a hidden scene has a zero-size canvas, and
+    // letting it keep profiling fills its window with meaningless ~0ms samples
+    // (which a later capture would bake into the baseline). On activation the
+    // window is reset so stats reflect only visible-era frames; the armed
+    // baseline (if any) survives, and the counters re-establish within a frame.
+    let active = 'live';
+    let gateSeeded = false;
+
+    function activate(name) {
+        active = name;
+        for (const t of $tabs) t.classList.toggle('active', t.dataset.scene === name);
+        for (const s of $scenes) s.classList.toggle('active', s.dataset.scene === name);
+        if (name === 'live') {
+            gate.stop();
+            live.resize();
+            scope.resize();
+            live.gpu.reset();
+            live.start();
+            scope.draw();
+        }
+        if (name === 'gate') {
+            live.stop();
+            gate.resize();
+            if (!gateSeeded) {
+                gateSeeded = true;
+                gate.reseed();     // first show: seed at the real canvas size, not the hidden 1x1
+            }
+            gate.gpu.reset();
+            gate.start();
+        }
+    }
+
+    for (const t of $tabs) t.addEventListener('click', () => activate(t.dataset.scene));
+
+    // drive fps off a lightweight rAF loop that also both fields run under
+    (function fpsLoop() {
+        tickFps();
+        requestAnimationFrame(fpsLoop);
+    })();
+
+    window.addEventListener('resize', () => {
+        if (active === 'live') {
+            live.resize();
+            scope.resize();
+        } else {
+            gate.resize();
+        }
+    });
+
+    activate('live');   // starts the visible field; the hidden one stays stopped
+</script>
+</body>
+</html>
